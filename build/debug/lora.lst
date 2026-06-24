@@ -1,0 +1,887 @@
+ARM GAS  C:\Users\Ravzanur\AppData\Local\Temp\ccBu7jbo.s 			page 1
+
+
+   1              		.cpu cortex-m3
+   2              		.arch armv7-m
+   3              		.fpu softvfp
+   4              		.eabi_attribute 20, 1
+   5              		.eabi_attribute 21, 1
+   6              		.eabi_attribute 23, 3
+   7              		.eabi_attribute 24, 1
+   8              		.eabi_attribute 25, 1
+   9              		.eabi_attribute 26, 1
+  10              		.eabi_attribute 30, 1
+  11              		.eabi_attribute 34, 1
+  12              		.eabi_attribute 18, 4
+  13              		.file	"lora.c"
+  14              		.text
+  15              	.Ltext0:
+  16              		.cfi_sections	.debug_frame
+  17              		.file 1 "Core/Src/lora.c"
+  18              		.section	.text.E32_GPIO_Init,"ax",%progbits
+  19              		.align	1
+  20              		.syntax unified
+  21              		.thumb
+  22              		.thumb_func
+  24              	E32_GPIO_Init:
+  25              	.LFB65:
+   1:Core/Src/lora.c **** #include "lora.h"
+   2:Core/Src/lora.c **** 
+   3:Core/Src/lora.c **** /* ====================================================================
+   4:Core/Src/lora.c ****  * E32-433T30D Maksimum Menzil Konfigurasyonu — Sabit Parametreler
+   5:Core/Src/lora.c ****  *
+   6:Core/Src/lora.c ****  * Komut: 0xC0 = kalici yaz (E32 flash'a islenir, gucten sonra korunur)
+   7:Core/Src/lora.c ****  *
+   8:Core/Src/lora.c ****  * ADDH / ADDL: 0x00 / 0x01 → UKS adresi = 1
+   9:Core/Src/lora.c ****  *
+  10:Core/Src/lora.c ****  * SPED byte (0x1C = 0b00011100):
+  11:Core/Src/lora.c ****  *   bit[7:6] = 00  → 8N1 UART
+  12:Core/Src/lora.c ****  *   bit[5:3] = 011 → UART baud 9600 (mevcut kodla uyumlu)
+  13:Core/Src/lora.c ****  *   bit[2:0] = 100 → Hava hizi 0.3 kbps (en dusuk = en uzun menzil)
+  14:Core/Src/lora.c ****  *
+  15:Core/Src/lora.c ****  * CHAN byte (0x06): Kanal 6 → 433 + 6 = 439 MHz (Turkiye ISM bandi)
+  16:Core/Src/lora.c ****  *
+  17:Core/Src/lora.c ****  * OPTION byte (0x44 = 0b01000100):
+  18:Core/Src/lora.c ****  *   bit[7]   = 0   → Sabit iletim modu (fixed transmission)
+  19:Core/Src/lora.c ****  *   bit[6]   = 1   → Pull-up acik
+  20:Core/Src/lora.c ****  *   bit[5:3] = 000 → WOR 250 ms
+  21:Core/Src/lora.c ****  *   bit[2:1] = 10  → 30 dBm — maksimum guc (E32-433T30D icin gecerli)
+  22:Core/Src/lora.c ****  *   bit[0]   = 0   → FEC acik (hata duzeltme aktif)
+  23:Core/Src/lora.c ****  *
+  24:Core/Src/lora.c ****  * Teorik menzil: ~8-10 km acik alanda
+  25:Core/Src/lora.c ****  * ==================================================================== */
+  26:Core/Src/lora.c **** static const uint8_t E32_CFG_UKS[6] = {0xC0, 0x00, 0x01, 0x1C, 0x06, 0x44};
+  27:Core/Src/lora.c **** 
+  28:Core/Src/lora.c **** /* ====================================================================
+  29:Core/Src/lora.c ****  * Dahili yardimci fonksiyonlar
+  30:Core/Src/lora.c ****  * ==================================================================== */
+  31:Core/Src/lora.c **** 
+  32:Core/Src/lora.c **** static void E32_GPIO_Init(void)
+  33:Core/Src/lora.c **** {
+ARM GAS  C:\Users\Ravzanur\AppData\Local\Temp\ccBu7jbo.s 			page 2
+
+
+  26              		.loc 1 33 1 view -0
+  27              		.cfi_startproc
+  28              		@ args = 0, pretend = 0, frame = 24
+  29              		@ frame_needed = 0, uses_anonymous_args = 0
+  30 0000 2DE9F041 		push	{r4, r5, r6, r7, r8, lr}
+  31              		.cfi_def_cfa_offset 24
+  32              		.cfi_offset 4, -24
+  33              		.cfi_offset 5, -20
+  34              		.cfi_offset 6, -16
+  35              		.cfi_offset 7, -12
+  36              		.cfi_offset 8, -8
+  37              		.cfi_offset 14, -4
+  38 0004 86B0     		sub	sp, sp, #24
+  39              		.cfi_def_cfa_offset 48
+  34:Core/Src/lora.c ****     GPIO_InitTypeDef g = {0};
+  40              		.loc 1 34 5 view .LVU1
+  41              		.loc 1 34 22 is_stmt 0 view .LVU2
+  42 0006 02AD     		add	r5, sp, #8
+  43 0008 0024     		movs	r4, #0
+  44 000a 0294     		str	r4, [sp, #8]
+  45 000c 0394     		str	r4, [sp, #12]
+  46 000e 0494     		str	r4, [sp, #16]
+  47 0010 0594     		str	r4, [sp, #20]
+  35:Core/Src/lora.c ****     __HAL_RCC_GPIOB_CLK_ENABLE();
+  48              		.loc 1 35 5 is_stmt 1 view .LVU3
+  49              	.LBB2:
+  50              		.loc 1 35 5 view .LVU4
+  51              		.loc 1 35 5 view .LVU5
+  52 0012 154B     		ldr	r3, .L3
+  53 0014 9A69     		ldr	r2, [r3, #24]
+  54 0016 42F00802 		orr	r2, r2, #8
+  55 001a 9A61     		str	r2, [r3, #24]
+  56              		.loc 1 35 5 view .LVU6
+  57 001c 9B69     		ldr	r3, [r3, #24]
+  58 001e 03F00803 		and	r3, r3, #8
+  59 0022 0193     		str	r3, [sp, #4]
+  60              		.loc 1 35 5 view .LVU7
+  61 0024 019B     		ldr	r3, [sp, #4]
+  62              	.LBE2:
+  63              		.loc 1 35 5 view .LVU8
+  36:Core/Src/lora.c **** 
+  37:Core/Src/lora.c ****     g.Mode  = GPIO_MODE_OUTPUT_PP;
+  64              		.loc 1 37 5 view .LVU9
+  65              		.loc 1 37 13 is_stmt 0 view .LVU10
+  66 0026 0123     		movs	r3, #1
+  67 0028 0393     		str	r3, [sp, #12]
+  38:Core/Src/lora.c ****     g.Pull  = GPIO_NOPULL;
+  68              		.loc 1 38 5 is_stmt 1 view .LVU11
+  39:Core/Src/lora.c ****     g.Speed = GPIO_SPEED_FREQ_LOW;
+  69              		.loc 1 39 5 view .LVU12
+  70              		.loc 1 39 13 is_stmt 0 view .LVU13
+  71 002a 0223     		movs	r3, #2
+  72 002c 0593     		str	r3, [sp, #20]
+  40:Core/Src/lora.c **** 
+  41:Core/Src/lora.c ****     g.Pin = E32_M0_Pin;
+  73              		.loc 1 41 5 is_stmt 1 view .LVU14
+  74              		.loc 1 41 11 is_stmt 0 view .LVU15
+ARM GAS  C:\Users\Ravzanur\AppData\Local\Temp\ccBu7jbo.s 			page 3
+
+
+  75 002e 4FF04008 		mov	r8, #64
+  76 0032 CDF80880 		str	r8, [sp, #8]
+  42:Core/Src/lora.c ****     HAL_GPIO_Init(E32_M0_GPIO_Port, &g);
+  77              		.loc 1 42 5 is_stmt 1 view .LVU16
+  78 0036 0D4E     		ldr	r6, .L3+4
+  79 0038 2946     		mov	r1, r5
+  80 003a 3046     		mov	r0, r6
+  81 003c FFF7FEFF 		bl	HAL_GPIO_Init
+  82              	.LVL0:
+  43:Core/Src/lora.c **** 
+  44:Core/Src/lora.c ****     g.Pin = E32_M1_Pin;
+  83              		.loc 1 44 5 view .LVU17
+  84              		.loc 1 44 11 is_stmt 0 view .LVU18
+  85 0040 8027     		movs	r7, #128
+  86 0042 0297     		str	r7, [sp, #8]
+  45:Core/Src/lora.c ****     HAL_GPIO_Init(E32_M1_GPIO_Port, &g);
+  87              		.loc 1 45 5 is_stmt 1 view .LVU19
+  88 0044 2946     		mov	r1, r5
+  89 0046 3046     		mov	r0, r6
+  90 0048 FFF7FEFF 		bl	HAL_GPIO_Init
+  91              	.LVL1:
+  46:Core/Src/lora.c **** 
+  47:Core/Src/lora.c ****     /* Baslangicta normal mod: M0=LOW, M1=LOW */
+  48:Core/Src/lora.c ****     HAL_GPIO_WritePin(E32_M0_GPIO_Port, E32_M0_Pin, GPIO_PIN_RESET);
+  92              		.loc 1 48 5 view .LVU20
+  93 004c 2246     		mov	r2, r4
+  94 004e 4146     		mov	r1, r8
+  95 0050 3046     		mov	r0, r6
+  96 0052 FFF7FEFF 		bl	HAL_GPIO_WritePin
+  97              	.LVL2:
+  49:Core/Src/lora.c ****     HAL_GPIO_WritePin(E32_M1_GPIO_Port, E32_M1_Pin, GPIO_PIN_RESET);
+  98              		.loc 1 49 5 view .LVU21
+  99 0056 2246     		mov	r2, r4
+ 100 0058 3946     		mov	r1, r7
+ 101 005a 3046     		mov	r0, r6
+ 102 005c FFF7FEFF 		bl	HAL_GPIO_WritePin
+ 103              	.LVL3:
+  50:Core/Src/lora.c **** }
+ 104              		.loc 1 50 1 is_stmt 0 view .LVU22
+ 105 0060 06B0     		add	sp, sp, #24
+ 106              		.cfi_def_cfa_offset 24
+ 107              		@ sp needed
+ 108 0062 BDE8F081 		pop	{r4, r5, r6, r7, r8, pc}
+ 109              	.L4:
+ 110 0066 00BF     		.align	2
+ 111              	.L3:
+ 112 0068 00100240 		.word	1073876992
+ 113 006c 000C0140 		.word	1073810432
+ 114              		.cfi_endproc
+ 115              	.LFE65:
+ 117              		.section	.text.E32_ConfigureMaxRange,"ax",%progbits
+ 118              		.align	1
+ 119              		.syntax unified
+ 120              		.thumb
+ 121              		.thumb_func
+ 123              	E32_ConfigureMaxRange:
+ 124              	.LVL4:
+ARM GAS  C:\Users\Ravzanur\AppData\Local\Temp\ccBu7jbo.s 			page 4
+
+
+ 125              	.LFB66:
+  51:Core/Src/lora.c **** 
+  52:Core/Src/lora.c **** static void E32_ConfigureMaxRange(UART_HandleTypeDef *huart)
+  53:Core/Src/lora.c **** {
+ 126              		.loc 1 53 1 is_stmt 1 view -0
+ 127              		.cfi_startproc
+ 128              		@ args = 0, pretend = 0, frame = 8
+ 129              		@ frame_needed = 0, uses_anonymous_args = 0
+ 130              		.loc 1 53 1 is_stmt 0 view .LVU24
+ 131 0000 70B5     		push	{r4, r5, r6, lr}
+ 132              		.cfi_def_cfa_offset 16
+ 133              		.cfi_offset 4, -16
+ 134              		.cfi_offset 5, -12
+ 135              		.cfi_offset 6, -8
+ 136              		.cfi_offset 14, -4
+ 137 0002 82B0     		sub	sp, sp, #8
+ 138              		.cfi_def_cfa_offset 24
+ 139 0004 0646     		mov	r6, r0
+  54:Core/Src/lora.c ****     /* 1) Config moduna gir: M0=HIGH, M1=HIGH */
+  55:Core/Src/lora.c ****     HAL_GPIO_WritePin(E32_M0_GPIO_Port, E32_M0_Pin, GPIO_PIN_SET);
+ 140              		.loc 1 55 5 is_stmt 1 view .LVU25
+ 141 0006 184C     		ldr	r4, .L7
+ 142 0008 0122     		movs	r2, #1
+ 143 000a 4021     		movs	r1, #64
+ 144 000c 2046     		mov	r0, r4
+ 145              	.LVL5:
+ 146              		.loc 1 55 5 is_stmt 0 view .LVU26
+ 147 000e FFF7FEFF 		bl	HAL_GPIO_WritePin
+ 148              	.LVL6:
+  56:Core/Src/lora.c ****     HAL_GPIO_WritePin(E32_M1_GPIO_Port, E32_M1_Pin, GPIO_PIN_SET);
+ 149              		.loc 1 56 5 is_stmt 1 view .LVU27
+ 150 0012 0122     		movs	r2, #1
+ 151 0014 8021     		movs	r1, #128
+ 152 0016 2046     		mov	r0, r4
+ 153 0018 FFF7FEFF 		bl	HAL_GPIO_WritePin
+ 154              	.LVL7:
+  57:Core/Src/lora.c ****     HAL_Delay(100);  /* Mod gecisi icin E32 datasheet: min 1 ms, 100 ms guvenli */
+ 155              		.loc 1 57 5 view .LVU28
+ 156 001c 6420     		movs	r0, #100
+ 157 001e FFF7FEFF 		bl	HAL_Delay
+ 158              	.LVL8:
+  58:Core/Src/lora.c **** 
+  59:Core/Src/lora.c ****     /* 2) Kalici ayarlari flash'a yaz (0xC0 komutu) */
+  60:Core/Src/lora.c ****     HAL_UART_Transmit(huart, (uint8_t *)E32_CFG_UKS, sizeof(E32_CFG_UKS), 200);
+ 159              		.loc 1 60 5 view .LVU29
+ 160 0022 C823     		movs	r3, #200
+ 161 0024 0622     		movs	r2, #6
+ 162 0026 1149     		ldr	r1, .L7+4
+ 163 0028 3046     		mov	r0, r6
+ 164 002a FFF7FEFF 		bl	HAL_UART_Transmit
+ 165              	.LVL9:
+  61:Core/Src/lora.c ****     HAL_Delay(200);  /* Flash yazma suresi icin bekle */
+ 166              		.loc 1 61 5 view .LVU30
+ 167 002e C820     		movs	r0, #200
+ 168 0030 FFF7FEFF 		bl	HAL_Delay
+ 169              	.LVL10:
+  62:Core/Src/lora.c **** 
+ARM GAS  C:\Users\Ravzanur\AppData\Local\Temp\ccBu7jbo.s 			page 5
+
+
+  63:Core/Src/lora.c ****     /* 3) Cevabi oku — resp[0] == 0xC0 ise basarili
+  64:Core/Src/lora.c ****      * Simdilik sadece tamponlaniyor; ileride loglana bilir */
+  65:Core/Src/lora.c ****     uint8_t resp[6] = {0};
+ 170              		.loc 1 65 5 view .LVU31
+ 171              		.loc 1 65 13 is_stmt 0 view .LVU32
+ 172 0034 6946     		mov	r1, sp
+ 173 0036 0025     		movs	r5, #0
+ 174 0038 0095     		str	r5, [sp]
+ 175 003a ADF80450 		strh	r5, [sp, #4]	@ movhi
+  66:Core/Src/lora.c ****     HAL_UART_Receive(huart, resp, sizeof(resp), 300);
+ 176              		.loc 1 66 5 is_stmt 1 view .LVU33
+ 177 003e 4FF49673 		mov	r3, #300
+ 178 0042 0622     		movs	r2, #6
+ 179 0044 3046     		mov	r0, r6
+ 180 0046 FFF7FEFF 		bl	HAL_UART_Receive
+ 181              	.LVL11:
+  67:Core/Src/lora.c ****     (void)resp;
+ 182              		.loc 1 67 5 view .LVU34
+  68:Core/Src/lora.c **** 
+  69:Core/Src/lora.c ****     /* 4) Normal moda don: M0=LOW, M1=LOW */
+  70:Core/Src/lora.c ****     HAL_GPIO_WritePin(E32_M0_GPIO_Port, E32_M0_Pin, GPIO_PIN_RESET);
+ 183              		.loc 1 70 5 view .LVU35
+ 184 004a 2A46     		mov	r2, r5
+ 185 004c 4021     		movs	r1, #64
+ 186 004e 2046     		mov	r0, r4
+ 187 0050 FFF7FEFF 		bl	HAL_GPIO_WritePin
+ 188              	.LVL12:
+  71:Core/Src/lora.c ****     HAL_GPIO_WritePin(E32_M1_GPIO_Port, E32_M1_Pin, GPIO_PIN_RESET);
+ 189              		.loc 1 71 5 view .LVU36
+ 190 0054 2A46     		mov	r2, r5
+ 191 0056 8021     		movs	r1, #128
+ 192 0058 2046     		mov	r0, r4
+ 193 005a FFF7FEFF 		bl	HAL_GPIO_WritePin
+ 194              	.LVL13:
+  72:Core/Src/lora.c ****     HAL_Delay(100);  /* Normal moda gecis stabilizasyonu */
+ 195              		.loc 1 72 5 view .LVU37
+ 196 005e 6420     		movs	r0, #100
+ 197 0060 FFF7FEFF 		bl	HAL_Delay
+ 198              	.LVL14:
+  73:Core/Src/lora.c **** }
+ 199              		.loc 1 73 1 is_stmt 0 view .LVU38
+ 200 0064 02B0     		add	sp, sp, #8
+ 201              		.cfi_def_cfa_offset 16
+ 202              		@ sp needed
+ 203 0066 70BD     		pop	{r4, r5, r6, pc}
+ 204              	.LVL15:
+ 205              	.L8:
+ 206              		.loc 1 73 1 view .LVU39
+ 207              		.align	2
+ 208              	.L7:
+ 209 0068 000C0140 		.word	1073810432
+ 210 006c 00000000 		.word	E32_CFG_UKS
+ 211              		.cfi_endproc
+ 212              	.LFE66:
+ 214              		.section	.text.Lora_Init,"ax",%progbits
+ 215              		.align	1
+ 216              		.global	Lora_Init
+ARM GAS  C:\Users\Ravzanur\AppData\Local\Temp\ccBu7jbo.s 			page 6
+
+
+ 217              		.syntax unified
+ 218              		.thumb
+ 219              		.thumb_func
+ 221              	Lora_Init:
+ 222              	.LVL16:
+ 223              	.LFB67:
+  74:Core/Src/lora.c **** 
+  75:Core/Src/lora.c **** /* ====================================================================
+  76:Core/Src/lora.c ****  * Public API
+  77:Core/Src/lora.c ****  * ==================================================================== */
+  78:Core/Src/lora.c **** 
+  79:Core/Src/lora.c **** LoraStatus_t Lora_Init(LoraCtx_t *ctx, UART_HandleTypeDef *huart)
+  80:Core/Src/lora.c **** {
+ 224              		.loc 1 80 1 is_stmt 1 view -0
+ 225              		.cfi_startproc
+ 226              		@ args = 0, pretend = 0, frame = 0
+ 227              		@ frame_needed = 0, uses_anonymous_args = 0
+  81:Core/Src/lora.c ****     if (!ctx || !huart) return LORA_ERR;
+ 228              		.loc 1 81 5 view .LVU41
+ 229              		.loc 1 81 8 is_stmt 0 view .LVU42
+ 230 0000 70B1     		cbz	r0, .L11
+  80:Core/Src/lora.c ****     if (!ctx || !huart) return LORA_ERR;
+ 231              		.loc 1 80 1 view .LVU43
+ 232 0002 38B5     		push	{r3, r4, r5, lr}
+ 233              		.cfi_def_cfa_offset 16
+ 234              		.cfi_offset 3, -16
+ 235              		.cfi_offset 4, -12
+ 236              		.cfi_offset 5, -8
+ 237              		.cfi_offset 14, -4
+ 238 0004 0C46     		mov	r4, r1
+ 239              		.loc 1 81 14 discriminator 2 view .LVU44
+ 240 0006 69B1     		cbz	r1, .L12
+  82:Core/Src/lora.c **** 
+  83:Core/Src/lora.c ****     ctx->huart        = huart;
+ 241              		.loc 1 83 5 is_stmt 1 view .LVU45
+ 242              		.loc 1 83 23 is_stmt 0 view .LVU46
+ 243 0008 0160     		str	r1, [r0]
+  84:Core/Src/lora.c ****     ctx->rx_cb        = NULL;
+ 244              		.loc 1 84 5 is_stmt 1 view .LVU47
+ 245              		.loc 1 84 23 is_stmt 0 view .LVU48
+ 246 000a 0025     		movs	r5, #0
+ 247 000c 4560     		str	r5, [r0, #4]
+  85:Core/Src/lora.c ****     ctx->rx_user      = NULL;
+ 248              		.loc 1 85 5 is_stmt 1 view .LVU49
+ 249              		.loc 1 85 23 is_stmt 0 view .LVU50
+ 250 000e 8560     		str	r5, [r0, #8]
+  86:Core/Src/lora.c ****     ctx->rx_byte_buf  = 0;
+ 251              		.loc 1 86 5 is_stmt 1 view .LVU51
+ 252              		.loc 1 86 23 is_stmt 0 view .LVU52
+ 253 0010 0573     		strb	r5, [r0, #12]
+  87:Core/Src/lora.c **** 
+  88:Core/Src/lora.c ****     /* M0/M1 GPIO'larini yapilandir */
+  89:Core/Src/lora.c ****     E32_GPIO_Init();
+ 254              		.loc 1 89 5 is_stmt 1 view .LVU53
+ 255 0012 FFF7FEFF 		bl	E32_GPIO_Init
+ 256              	.LVL17:
+  90:Core/Src/lora.c **** 
+ARM GAS  C:\Users\Ravzanur\AppData\Local\Temp\ccBu7jbo.s 			page 7
+
+
+  91:Core/Src/lora.c ****     /* Maksimum menzil ayarlarini E32 flash'a kalici olarak yaz */
+  92:Core/Src/lora.c ****     E32_ConfigureMaxRange(huart);
+ 257              		.loc 1 92 5 view .LVU54
+ 258 0016 2046     		mov	r0, r4
+ 259 0018 FFF7FEFF 		bl	E32_ConfigureMaxRange
+ 260              	.LVL18:
+  93:Core/Src/lora.c **** 
+  94:Core/Src/lora.c ****     return LORA_OK;
+ 261              		.loc 1 94 5 view .LVU55
+ 262              		.loc 1 94 12 is_stmt 0 view .LVU56
+ 263 001c 2846     		mov	r0, r5
+ 264              	.L10:
+  95:Core/Src/lora.c **** }
+ 265              		.loc 1 95 1 view .LVU57
+ 266 001e 38BD     		pop	{r3, r4, r5, pc}
+ 267              	.LVL19:
+ 268              	.L11:
+ 269              		.cfi_def_cfa_offset 0
+ 270              		.cfi_restore 3
+ 271              		.cfi_restore 4
+ 272              		.cfi_restore 5
+ 273              		.cfi_restore 14
+  81:Core/Src/lora.c **** 
+ 274              		.loc 1 81 32 discriminator 3 view .LVU58
+ 275 0020 0120     		movs	r0, #1
+ 276              	.LVL20:
+ 277              		.loc 1 95 1 view .LVU59
+ 278 0022 7047     		bx	lr
+ 279              	.LVL21:
+ 280              	.L12:
+ 281              		.cfi_def_cfa_offset 16
+ 282              		.cfi_offset 3, -16
+ 283              		.cfi_offset 4, -12
+ 284              		.cfi_offset 5, -8
+ 285              		.cfi_offset 14, -4
+  81:Core/Src/lora.c **** 
+ 286              		.loc 1 81 32 discriminator 3 view .LVU60
+ 287 0024 0120     		movs	r0, #1
+ 288              	.LVL22:
+  81:Core/Src/lora.c **** 
+ 289              		.loc 1 81 32 discriminator 3 view .LVU61
+ 290 0026 FAE7     		b	.L10
+ 291              		.cfi_endproc
+ 292              	.LFE67:
+ 294              		.section	.text.Lora_SetRxByteHandler,"ax",%progbits
+ 295              		.align	1
+ 296              		.global	Lora_SetRxByteHandler
+ 297              		.syntax unified
+ 298              		.thumb
+ 299              		.thumb_func
+ 301              	Lora_SetRxByteHandler:
+ 302              	.LVL23:
+ 303              	.LFB68:
+  96:Core/Src/lora.c **** 
+  97:Core/Src/lora.c **** void Lora_SetRxByteHandler(LoraCtx_t *ctx, LoraRxCb_t cb, void *user)
+  98:Core/Src/lora.c **** {
+ 304              		.loc 1 98 1 is_stmt 1 view -0
+ARM GAS  C:\Users\Ravzanur\AppData\Local\Temp\ccBu7jbo.s 			page 8
+
+
+ 305              		.cfi_startproc
+ 306              		@ args = 0, pretend = 0, frame = 0
+ 307              		@ frame_needed = 0, uses_anonymous_args = 0
+ 308              		@ link register save eliminated.
+  99:Core/Src/lora.c ****     if (!ctx) return;
+ 309              		.loc 1 99 5 view .LVU63
+ 310              		.loc 1 99 8 is_stmt 0 view .LVU64
+ 311 0000 08B1     		cbz	r0, .L17
+ 100:Core/Src/lora.c ****     ctx->rx_cb   = cb;
+ 312              		.loc 1 100 5 is_stmt 1 view .LVU65
+ 313              		.loc 1 100 18 is_stmt 0 view .LVU66
+ 314 0002 4160     		str	r1, [r0, #4]
+ 101:Core/Src/lora.c ****     ctx->rx_user = user;
+ 315              		.loc 1 101 5 is_stmt 1 view .LVU67
+ 316              		.loc 1 101 18 is_stmt 0 view .LVU68
+ 317 0004 8260     		str	r2, [r0, #8]
+ 318              	.L17:
+ 102:Core/Src/lora.c **** }
+ 319              		.loc 1 102 1 view .LVU69
+ 320 0006 7047     		bx	lr
+ 321              		.cfi_endproc
+ 322              	.LFE68:
+ 324              		.section	.text.Lora_StartReceive,"ax",%progbits
+ 325              		.align	1
+ 326              		.global	Lora_StartReceive
+ 327              		.syntax unified
+ 328              		.thumb
+ 329              		.thumb_func
+ 331              	Lora_StartReceive:
+ 332              	.LVL24:
+ 333              	.LFB69:
+ 103:Core/Src/lora.c **** 
+ 104:Core/Src/lora.c **** LoraStatus_t Lora_StartReceive(LoraCtx_t *ctx)
+ 105:Core/Src/lora.c **** {
+ 334              		.loc 1 105 1 is_stmt 1 view -0
+ 335              		.cfi_startproc
+ 336              		@ args = 0, pretend = 0, frame = 0
+ 337              		@ frame_needed = 0, uses_anonymous_args = 0
+ 106:Core/Src/lora.c ****     if (!ctx || !ctx->huart) return LORA_ERR;
+ 338              		.loc 1 106 5 view .LVU71
+ 339              		.loc 1 106 8 is_stmt 0 view .LVU72
+ 340 0000 48B1     		cbz	r0, .L21
+ 341 0002 0146     		mov	r1, r0
+ 342              		.loc 1 106 21 discriminator 2 view .LVU73
+ 343 0004 0068     		ldr	r0, [r0]
+ 344              	.LVL25:
+ 345              		.loc 1 106 14 discriminator 2 view .LVU74
+ 346 0006 40B1     		cbz	r0, .L22
+ 105:Core/Src/lora.c ****     if (!ctx || !ctx->huart) return LORA_ERR;
+ 347              		.loc 1 105 1 view .LVU75
+ 348 0008 08B5     		push	{r3, lr}
+ 349              		.cfi_def_cfa_offset 8
+ 350              		.cfi_offset 3, -8
+ 351              		.cfi_offset 14, -4
+ 107:Core/Src/lora.c **** 
+ 108:Core/Src/lora.c ****     if (HAL_UART_Receive_IT(ctx->huart, &ctx->rx_byte_buf, 1) != HAL_OK)
+ 352              		.loc 1 108 5 is_stmt 1 view .LVU76
+ARM GAS  C:\Users\Ravzanur\AppData\Local\Temp\ccBu7jbo.s 			page 9
+
+
+ 353              		.loc 1 108 9 is_stmt 0 view .LVU77
+ 354 000a 0122     		movs	r2, #1
+ 355 000c 0C31     		adds	r1, r1, #12
+ 356              	.LVL26:
+ 357              		.loc 1 108 9 view .LVU78
+ 358 000e FFF7FEFF 		bl	HAL_UART_Receive_IT
+ 359              	.LVL27:
+ 360              		.loc 1 108 8 discriminator 1 view .LVU79
+ 361 0012 20B9     		cbnz	r0, .L28
+ 362              	.L20:
+ 109:Core/Src/lora.c ****         return LORA_ERR;
+ 110:Core/Src/lora.c **** 
+ 111:Core/Src/lora.c ****     return LORA_OK;
+ 112:Core/Src/lora.c **** }
+ 363              		.loc 1 112 1 view .LVU80
+ 364 0014 08BD     		pop	{r3, pc}
+ 365              	.LVL28:
+ 366              	.L21:
+ 367              		.cfi_def_cfa_offset 0
+ 368              		.cfi_restore 3
+ 369              		.cfi_restore 14
+ 106:Core/Src/lora.c **** 
+ 370              		.loc 1 106 37 discriminator 3 view .LVU81
+ 371 0016 0120     		movs	r0, #1
+ 372              	.LVL29:
+ 106:Core/Src/lora.c **** 
+ 373              		.loc 1 106 37 discriminator 3 view .LVU82
+ 374 0018 7047     		bx	lr
+ 375              	.LVL30:
+ 376              	.L22:
+ 106:Core/Src/lora.c **** 
+ 377              		.loc 1 106 37 discriminator 3 view .LVU83
+ 378 001a 0120     		movs	r0, #1
+ 379              		.loc 1 112 1 view .LVU84
+ 380 001c 7047     		bx	lr
+ 381              	.LVL31:
+ 382              	.L28:
+ 383              		.cfi_def_cfa_offset 8
+ 384              		.cfi_offset 3, -8
+ 385              		.cfi_offset 14, -4
+ 109:Core/Src/lora.c ****         return LORA_ERR;
+ 386              		.loc 1 109 16 view .LVU85
+ 387 001e 0120     		movs	r0, #1
+ 388 0020 F8E7     		b	.L20
+ 389              		.cfi_endproc
+ 390              	.LFE69:
+ 392              		.section	.text.Lora_Send,"ax",%progbits
+ 393              		.align	1
+ 394              		.global	Lora_Send
+ 395              		.syntax unified
+ 396              		.thumb
+ 397              		.thumb_func
+ 399              	Lora_Send:
+ 400              	.LVL32:
+ 401              	.LFB70:
+ 113:Core/Src/lora.c **** 
+ 114:Core/Src/lora.c **** LoraStatus_t Lora_Send(LoraCtx_t *ctx, const uint8_t *data, uint16_t len)
+ARM GAS  C:\Users\Ravzanur\AppData\Local\Temp\ccBu7jbo.s 			page 10
+
+
+ 115:Core/Src/lora.c **** {
+ 402              		.loc 1 115 1 is_stmt 1 view -0
+ 403              		.cfi_startproc
+ 404              		@ args = 0, pretend = 0, frame = 0
+ 405              		@ frame_needed = 0, uses_anonymous_args = 0
+ 116:Core/Src/lora.c ****     if (!ctx || !ctx->huart || !data || len == 0) return LORA_ERR;
+ 406              		.loc 1 116 5 view .LVU87
+ 407              		.loc 1 116 8 is_stmt 0 view .LVU88
+ 408 0000 70B1     		cbz	r0, .L31
+ 115:Core/Src/lora.c ****     if (!ctx || !ctx->huart || !data || len == 0) return LORA_ERR;
+ 409              		.loc 1 115 1 view .LVU89
+ 410 0002 08B5     		push	{r3, lr}
+ 411              		.cfi_def_cfa_offset 8
+ 412              		.cfi_offset 3, -8
+ 413              		.cfi_offset 14, -4
+ 414              		.loc 1 116 21 discriminator 2 view .LVU90
+ 415 0004 0068     		ldr	r0, [r0]
+ 416              	.LVL33:
+ 417              		.loc 1 116 14 discriminator 2 view .LVU91
+ 418 0006 68B1     		cbz	r0, .L32
+ 419              		.loc 1 116 29 discriminator 4 view .LVU92
+ 420 0008 71B1     		cbz	r1, .L33
+ 421              		.loc 1 116 38 discriminator 6 view .LVU93
+ 422 000a 0AB9     		cbnz	r2, .L40
+ 423              		.loc 1 116 58 discriminator 7 view .LVU94
+ 424 000c 0120     		movs	r0, #1
+ 425              	.LVL34:
+ 426              	.L30:
+ 117:Core/Src/lora.c **** 
+ 118:Core/Src/lora.c ****     if (HAL_UART_Transmit(ctx->huart, (uint8_t *)data, len, 1000) != HAL_OK)
+ 119:Core/Src/lora.c ****         return LORA_ERR;
+ 120:Core/Src/lora.c **** 
+ 121:Core/Src/lora.c ****     return LORA_OK;
+ 122:Core/Src/lora.c **** }
+ 427              		.loc 1 122 1 view .LVU95
+ 428 000e 08BD     		pop	{r3, pc}
+ 429              	.LVL35:
+ 430              	.L40:
+ 118:Core/Src/lora.c ****         return LORA_ERR;
+ 431              		.loc 1 118 5 is_stmt 1 view .LVU96
+ 118:Core/Src/lora.c ****         return LORA_ERR;
+ 432              		.loc 1 118 9 is_stmt 0 view .LVU97
+ 433 0010 4FF47A73 		mov	r3, #1000
+ 434 0014 FFF7FEFF 		bl	HAL_UART_Transmit
+ 435              	.LVL36:
+ 118:Core/Src/lora.c ****         return LORA_ERR;
+ 436              		.loc 1 118 8 discriminator 1 view .LVU98
+ 437 0018 0028     		cmp	r0, #0
+ 438 001a F8D0     		beq	.L30
+ 119:Core/Src/lora.c **** 
+ 439              		.loc 1 119 16 view .LVU99
+ 440 001c 0120     		movs	r0, #1
+ 441 001e F6E7     		b	.L30
+ 442              	.LVL37:
+ 443              	.L31:
+ 444              		.cfi_def_cfa_offset 0
+ 445              		.cfi_restore 3
+ARM GAS  C:\Users\Ravzanur\AppData\Local\Temp\ccBu7jbo.s 			page 11
+
+
+ 446              		.cfi_restore 14
+ 116:Core/Src/lora.c **** 
+ 447              		.loc 1 116 58 discriminator 7 view .LVU100
+ 448 0020 0120     		movs	r0, #1
+ 449              	.LVL38:
+ 450              		.loc 1 122 1 view .LVU101
+ 451 0022 7047     		bx	lr
+ 452              	.L32:
+ 453              		.cfi_def_cfa_offset 8
+ 454              		.cfi_offset 3, -8
+ 455              		.cfi_offset 14, -4
+ 116:Core/Src/lora.c **** 
+ 456              		.loc 1 116 58 discriminator 7 view .LVU102
+ 457 0024 0120     		movs	r0, #1
+ 458 0026 F2E7     		b	.L30
+ 459              	.L33:
+ 460 0028 0120     		movs	r0, #1
+ 461 002a F0E7     		b	.L30
+ 462              		.cfi_endproc
+ 463              	.LFE70:
+ 465              		.section	.text.Lora_OnUartRxCplt,"ax",%progbits
+ 466              		.align	1
+ 467              		.global	Lora_OnUartRxCplt
+ 468              		.syntax unified
+ 469              		.thumb
+ 470              		.thumb_func
+ 472              	Lora_OnUartRxCplt:
+ 473              	.LVL39:
+ 474              	.LFB71:
+ 123:Core/Src/lora.c **** 
+ 124:Core/Src/lora.c **** /* ====================================================================
+ 125:Core/Src/lora.c ****  * HAL Kesme Kancalari — main.c'deki callback'lerden cagrilir
+ 126:Core/Src/lora.c ****  * ==================================================================== */
+ 127:Core/Src/lora.c **** 
+ 128:Core/Src/lora.c **** void Lora_OnUartRxCplt(LoraCtx_t *ctx, UART_HandleTypeDef *huart)
+ 129:Core/Src/lora.c **** {
+ 475              		.loc 1 129 1 is_stmt 1 view -0
+ 476              		.cfi_startproc
+ 477              		@ args = 0, pretend = 0, frame = 0
+ 478              		@ frame_needed = 0, uses_anonymous_args = 0
+ 130:Core/Src/lora.c ****     if (!ctx || ctx->huart != huart) return;
+ 479              		.loc 1 130 5 view .LVU104
+ 480              		.loc 1 130 8 is_stmt 0 view .LVU105
+ 481 0000 B0B1     		cbz	r0, .L45
+ 129:Core/Src/lora.c ****     if (!ctx || ctx->huart != huart) return;
+ 482              		.loc 1 129 1 view .LVU106
+ 483 0002 70B5     		push	{r4, r5, r6, lr}
+ 484              		.cfi_def_cfa_offset 16
+ 485              		.cfi_offset 4, -16
+ 486              		.cfi_offset 5, -12
+ 487              		.cfi_offset 6, -8
+ 488              		.cfi_offset 14, -4
+ 489 0004 0446     		mov	r4, r0
+ 490              		.loc 1 130 20 discriminator 2 view .LVU107
+ 491 0006 0368     		ldr	r3, [r0]
+ 492              		.loc 1 130 14 discriminator 2 view .LVU108
+ 493 0008 8B42     		cmp	r3, r1
+ARM GAS  C:\Users\Ravzanur\AppData\Local\Temp\ccBu7jbo.s 			page 12
+
+
+ 494 000a 00D0     		beq	.L48
+ 495              	.LVL40:
+ 496              	.L41:
+ 131:Core/Src/lora.c **** 
+ 132:Core/Src/lora.c ****     if (ctx->rx_cb)
+ 133:Core/Src/lora.c ****         ctx->rx_cb(ctx->rx_byte_buf, HAL_GetTick(), ctx->rx_user);
+ 134:Core/Src/lora.c **** 
+ 135:Core/Src/lora.c ****     /* Bir sonraki byte icin kesmeyi yeniden kur */
+ 136:Core/Src/lora.c ****     HAL_UART_Receive_IT(ctx->huart, &ctx->rx_byte_buf, 1);
+ 137:Core/Src/lora.c **** }
+ 497              		.loc 1 137 1 view .LVU109
+ 498 000c 70BD     		pop	{r4, r5, r6, pc}
+ 499              	.LVL41:
+ 500              	.L48:
+ 132:Core/Src/lora.c ****         ctx->rx_cb(ctx->rx_byte_buf, HAL_GetTick(), ctx->rx_user);
+ 501              		.loc 1 132 5 is_stmt 1 view .LVU110
+ 132:Core/Src/lora.c ****         ctx->rx_cb(ctx->rx_byte_buf, HAL_GetTick(), ctx->rx_user);
+ 502              		.loc 1 132 12 is_stmt 0 view .LVU111
+ 503 000e 4568     		ldr	r5, [r0, #4]
+ 132:Core/Src/lora.c ****         ctx->rx_cb(ctx->rx_byte_buf, HAL_GetTick(), ctx->rx_user);
+ 504              		.loc 1 132 8 view .LVU112
+ 505 0010 3DB1     		cbz	r5, .L43
+ 133:Core/Src/lora.c **** 
+ 506              		.loc 1 133 9 is_stmt 1 view .LVU113
+ 507 0012 037B     		ldrb	r3, [r0, #12]	@ zero_extendqisi2
+ 508 0014 1E46     		mov	r6, r3
+ 509 0016 FFF7FEFF 		bl	HAL_GetTick
+ 510              	.LVL42:
+ 133:Core/Src/lora.c **** 
+ 511              		.loc 1 133 9 is_stmt 0 view .LVU114
+ 512 001a 0146     		mov	r1, r0
+ 133:Core/Src/lora.c **** 
+ 513              		.loc 1 133 9 discriminator 1 view .LVU115
+ 514 001c A268     		ldr	r2, [r4, #8]
+ 515 001e 3046     		mov	r0, r6
+ 516 0020 A847     		blx	r5
+ 517              	.LVL43:
+ 518              	.L43:
+ 136:Core/Src/lora.c **** }
+ 519              		.loc 1 136 5 is_stmt 1 view .LVU116
+ 520 0022 2146     		mov	r1, r4
+ 521 0024 51F80C0B 		ldr	r0, [r1], #12
+ 522 0028 0122     		movs	r2, #1
+ 523 002a FFF7FEFF 		bl	HAL_UART_Receive_IT
+ 524              	.LVL44:
+ 525 002e EDE7     		b	.L41
+ 526              	.LVL45:
+ 527              	.L45:
+ 528              		.cfi_def_cfa_offset 0
+ 529              		.cfi_restore 4
+ 530              		.cfi_restore 5
+ 531              		.cfi_restore 6
+ 532              		.cfi_restore 14
+ 136:Core/Src/lora.c **** }
+ 533              		.loc 1 136 5 is_stmt 0 view .LVU117
+ 534 0030 7047     		bx	lr
+ 535              		.cfi_endproc
+ARM GAS  C:\Users\Ravzanur\AppData\Local\Temp\ccBu7jbo.s 			page 13
+
+
+ 536              	.LFE71:
+ 538              		.section	.text.Lora_OnUartError,"ax",%progbits
+ 539              		.align	1
+ 540              		.global	Lora_OnUartError
+ 541              		.syntax unified
+ 542              		.thumb
+ 543              		.thumb_func
+ 545              	Lora_OnUartError:
+ 546              	.LVL46:
+ 547              	.LFB72:
+ 138:Core/Src/lora.c **** 
+ 139:Core/Src/lora.c **** void Lora_OnUartError(LoraCtx_t *ctx, UART_HandleTypeDef *huart)
+ 140:Core/Src/lora.c **** {
+ 548              		.loc 1 140 1 is_stmt 1 view -0
+ 549              		.cfi_startproc
+ 550              		@ args = 0, pretend = 0, frame = 16
+ 551              		@ frame_needed = 0, uses_anonymous_args = 0
+ 141:Core/Src/lora.c ****     if (!ctx || ctx->huart != huart) return;
+ 552              		.loc 1 141 5 view .LVU119
+ 553              		.loc 1 141 8 is_stmt 0 view .LVU120
+ 554 0000 18B1     		cbz	r0, .L52
+ 555 0002 0346     		mov	r3, r0
+ 556              		.loc 1 141 20 discriminator 2 view .LVU121
+ 557 0004 0068     		ldr	r0, [r0]
+ 558              	.LVL47:
+ 559              		.loc 1 141 14 discriminator 2 view .LVU122
+ 560 0006 8842     		cmp	r0, r1
+ 561 0008 00D0     		beq	.L55
+ 562              	.LVL48:
+ 563              	.L52:
+ 564              		.loc 1 141 14 discriminator 2 view .LVU123
+ 565 000a 7047     		bx	lr
+ 566              	.LVL49:
+ 567              	.L55:
+ 140:Core/Src/lora.c ****     if (!ctx || ctx->huart != huart) return;
+ 568              		.loc 1 140 1 view .LVU124
+ 569 000c 00B5     		push	{lr}
+ 570              		.cfi_def_cfa_offset 4
+ 571              		.cfi_offset 14, -4
+ 572 000e 85B0     		sub	sp, sp, #20
+ 573              		.cfi_def_cfa_offset 24
+ 142:Core/Src/lora.c **** 
+ 143:Core/Src/lora.c ****     /* Overrun / Noise / Frame hatalarini temizle */
+ 144:Core/Src/lora.c ****     __HAL_UART_CLEAR_OREFLAG(huart);
+ 574              		.loc 1 144 5 is_stmt 1 view .LVU125
+ 575              	.LBB3:
+ 576              		.loc 1 144 5 view .LVU126
+ 577 0010 4FF0000C 		mov	ip, #0
+ 578 0014 CDF804C0 		str	ip, [sp, #4]
+ 579              		.loc 1 144 5 view .LVU127
+ 580 0018 0A68     		ldr	r2, [r1]
+ 581 001a 1168     		ldr	r1, [r2]
+ 582              	.LVL50:
+ 583              		.loc 1 144 5 is_stmt 0 view .LVU128
+ 584 001c 0191     		str	r1, [sp, #4]
+ 585              		.loc 1 144 5 is_stmt 1 view .LVU129
+ 586 001e 5168     		ldr	r1, [r2, #4]
+ARM GAS  C:\Users\Ravzanur\AppData\Local\Temp\ccBu7jbo.s 			page 14
+
+
+ 587 0020 0191     		str	r1, [sp, #4]
+ 588              		.loc 1 144 5 view .LVU130
+ 589 0022 0199     		ldr	r1, [sp, #4]
+ 590              	.LBE3:
+ 591              		.loc 1 144 5 view .LVU131
+ 145:Core/Src/lora.c ****     __HAL_UART_CLEAR_NEFLAG(huart);
+ 592              		.loc 1 145 5 view .LVU132
+ 593              	.LBB4:
+ 594              		.loc 1 145 5 view .LVU133
+ 595 0024 CDF808C0 		str	ip, [sp, #8]
+ 596              		.loc 1 145 5 view .LVU134
+ 597 0028 1168     		ldr	r1, [r2]
+ 598 002a 0291     		str	r1, [sp, #8]
+ 599              		.loc 1 145 5 view .LVU135
+ 600 002c 5168     		ldr	r1, [r2, #4]
+ 601 002e 0291     		str	r1, [sp, #8]
+ 602              		.loc 1 145 5 view .LVU136
+ 603 0030 0299     		ldr	r1, [sp, #8]
+ 604              	.LBE4:
+ 605              		.loc 1 145 5 view .LVU137
+ 146:Core/Src/lora.c ****     __HAL_UART_CLEAR_FEFLAG(huart);
+ 606              		.loc 1 146 5 view .LVU138
+ 607              	.LBB5:
+ 608              		.loc 1 146 5 view .LVU139
+ 609 0032 CDF80CC0 		str	ip, [sp, #12]
+ 610              		.loc 1 146 5 view .LVU140
+ 611 0036 1168     		ldr	r1, [r2]
+ 612 0038 0391     		str	r1, [sp, #12]
+ 613              		.loc 1 146 5 view .LVU141
+ 614 003a 5268     		ldr	r2, [r2, #4]
+ 615 003c 0392     		str	r2, [sp, #12]
+ 616              		.loc 1 146 5 view .LVU142
+ 617 003e 039A     		ldr	r2, [sp, #12]
+ 618              	.LBE5:
+ 619              		.loc 1 146 5 view .LVU143
+ 147:Core/Src/lora.c **** 
+ 148:Core/Src/lora.c ****     /* Kesmeyi yeniden kur */
+ 149:Core/Src/lora.c ****     HAL_UART_Receive_IT(ctx->huart, &ctx->rx_byte_buf, 1);
+ 620              		.loc 1 149 5 view .LVU144
+ 621 0040 0122     		movs	r2, #1
+ 622 0042 03F10C01 		add	r1, r3, #12
+ 623 0046 FFF7FEFF 		bl	HAL_UART_Receive_IT
+ 624              	.LVL51:
+ 150:Core/Src/lora.c **** }...
+ 625              		.loc 1 150 1 is_stmt 0 view .LVU145
+ 626 004a 05B0     		add	sp, sp, #20
+ 627              		.cfi_def_cfa_offset 4
+ 628              		@ sp needed
+ 629 004c 00BD     		pop	{pc}
+ 630              		.cfi_endproc
+ 631              	.LFE72:
+ 633              		.section	.rodata.E32_CFG_UKS,"a"
+ 634              		.align	2
+ 637              	E32_CFG_UKS:
+ 638 0000 C000011C 		.ascii	"\300\000\001\034\006D"
+ 638      0644
+ 639              		.text
+ARM GAS  C:\Users\Ravzanur\AppData\Local\Temp\ccBu7jbo.s 			page 15
+
+
+ 640              	.Letext0:
+ 641              		.file 2 "C:/Users/Ravzanur/AppData/Roaming/Code/User/globalStorage/bmd.stm32-for-vscode/@xpack-dev
+ 642              		.file 3 "C:/Users/Ravzanur/AppData/Roaming/Code/User/globalStorage/bmd.stm32-for-vscode/@xpack-dev
+ 643              		.file 4 "Drivers/CMSIS/Device/ST/STM32F1xx/Include/stm32f103xb.h"
+ 644              		.file 5 "Drivers/STM32F1xx_HAL_Driver/Inc/stm32f1xx_hal_def.h"
+ 645              		.file 6 "Drivers/STM32F1xx_HAL_Driver/Inc/stm32f1xx_hal_gpio.h"
+ 646              		.file 7 "Drivers/STM32F1xx_HAL_Driver/Inc/stm32f1xx_hal_dma.h"
+ 647              		.file 8 "Drivers/STM32F1xx_HAL_Driver/Inc/stm32f1xx_hal_uart.h"
+ 648              		.file 9 "Core/Inc/lora.h"
+ 649              		.file 10 "Drivers/STM32F1xx_HAL_Driver/Inc/stm32f1xx_hal.h"
+ARM GAS  C:\Users\Ravzanur\AppData\Local\Temp\ccBu7jbo.s 			page 16
+
+
+DEFINED SYMBOLS
+                            *ABS*:00000000 lora.c
+C:\Users\Ravzanur\AppData\Local\Temp\ccBu7jbo.s:19     .text.E32_GPIO_Init:00000000 $t
+C:\Users\Ravzanur\AppData\Local\Temp\ccBu7jbo.s:24     .text.E32_GPIO_Init:00000000 E32_GPIO_Init
+C:\Users\Ravzanur\AppData\Local\Temp\ccBu7jbo.s:112    .text.E32_GPIO_Init:00000068 $d
+C:\Users\Ravzanur\AppData\Local\Temp\ccBu7jbo.s:118    .text.E32_ConfigureMaxRange:00000000 $t
+C:\Users\Ravzanur\AppData\Local\Temp\ccBu7jbo.s:123    .text.E32_ConfigureMaxRange:00000000 E32_ConfigureMaxRange
+C:\Users\Ravzanur\AppData\Local\Temp\ccBu7jbo.s:209    .text.E32_ConfigureMaxRange:00000068 $d
+C:\Users\Ravzanur\AppData\Local\Temp\ccBu7jbo.s:637    .rodata.E32_CFG_UKS:00000000 E32_CFG_UKS
+C:\Users\Ravzanur\AppData\Local\Temp\ccBu7jbo.s:215    .text.Lora_Init:00000000 $t
+C:\Users\Ravzanur\AppData\Local\Temp\ccBu7jbo.s:221    .text.Lora_Init:00000000 Lora_Init
+C:\Users\Ravzanur\AppData\Local\Temp\ccBu7jbo.s:295    .text.Lora_SetRxByteHandler:00000000 $t
+C:\Users\Ravzanur\AppData\Local\Temp\ccBu7jbo.s:301    .text.Lora_SetRxByteHandler:00000000 Lora_SetRxByteHandler
+C:\Users\Ravzanur\AppData\Local\Temp\ccBu7jbo.s:325    .text.Lora_StartReceive:00000000 $t
+C:\Users\Ravzanur\AppData\Local\Temp\ccBu7jbo.s:331    .text.Lora_StartReceive:00000000 Lora_StartReceive
+C:\Users\Ravzanur\AppData\Local\Temp\ccBu7jbo.s:393    .text.Lora_Send:00000000 $t
+C:\Users\Ravzanur\AppData\Local\Temp\ccBu7jbo.s:399    .text.Lora_Send:00000000 Lora_Send
+C:\Users\Ravzanur\AppData\Local\Temp\ccBu7jbo.s:466    .text.Lora_OnUartRxCplt:00000000 $t
+C:\Users\Ravzanur\AppData\Local\Temp\ccBu7jbo.s:472    .text.Lora_OnUartRxCplt:00000000 Lora_OnUartRxCplt
+C:\Users\Ravzanur\AppData\Local\Temp\ccBu7jbo.s:539    .text.Lora_OnUartError:00000000 $t
+C:\Users\Ravzanur\AppData\Local\Temp\ccBu7jbo.s:545    .text.Lora_OnUartError:00000000 Lora_OnUartError
+C:\Users\Ravzanur\AppData\Local\Temp\ccBu7jbo.s:634    .rodata.E32_CFG_UKS:00000000 $d
+
+UNDEFINED SYMBOLS
+HAL_GPIO_Init
+HAL_GPIO_WritePin
+HAL_Delay
+HAL_UART_Transmit
+HAL_UART_Receive
+HAL_UART_Receive_IT
+HAL_GetTick
