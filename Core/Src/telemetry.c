@@ -2,18 +2,41 @@
  * @file    telemetry.c
  * @brief   AKS uyumlu ASCII CSV decoder + tek-byte komut encoder.
  *
- *  Duzeltmeler (v2):
- *  1) Commit_Frame race condition giderildi: read_idx/write_idx/frame_ready
- *     atamalari critical section (PRIMASK) icine alindi.
- *  2) Telemetry_Parse icindeki frame_ready=0 atamasi da critical section
- *     icine alindi; ISR ile cakisma engellendi.
+ *  Duzeltmeler (v2 — NOT: 1-2. maddeler v4'te kuyruk yapisiyla
+ *  tasinmistir, asagidaki v4 bolumune bakiniz):
+ *  3) Telemetry_Tick: LINE_IDLE durumunda last_rx_ms sifirlanmiyordu,
  *  3) Telemetry_Tick: LINE_IDLE durumunda last_rx_ms sifirlanmiyordu,
  *     bu timeout saatini yanlis sifirliyor ve LINE_COLLECT'e girer
  *     girmez timeout'u uzatiyordu. IDLE branch'i kaldirildi.
+ * 
+ *  4) ISR'da parse YAPILMIYOR. Telemetry_RxBytePush artik sadece gelen
+ *     byte'i dairesel tampona (ring buffer) yazar. Eski byte-isleme
+ *     mantigi (satir birlestirme + Decode_Line) Telemetry_Process'e
+ *     tasindi ve ana donguden cagriliyor.
+ *
+ *     Gerekce: HSI 8 MHz'de (klon-guvenli saat) Decode_Line en kotu
+ *     senaryoda ~1 ms surebiliyor; 9600 baud byte penceresi (~1.04 ms)
+ *     ile cakisip Overrun (ORE) riski doguruyordu. Artik ISR sabit ve
+ *     mikrosaniye seviyesinde; parse suresi kritik degil cunku ring
+ *     buffer arka planda dolmaya devam eder.
+ *
+ *     NOT: Decode_Line / Parse_Int / Tokenize / Track_Sequence mantigi
+ *     DEGISMEDI — yalnizca cagrildiklari baglam (ISR → main) degisti.
+ *
+ *  Duzeltmeler (v4 — frame kuyrugu):
+ *  5) Cift tampon (buffers[2] + frame_ready) yerine SPSC frame kuyrugu
+ *     (frame_q[TEL_FRAME_Q_DEPTH]). Eski tasarimda tek main turunda iki
+ *     satir decode edilirse ikincisi dusuyordu (overflow_drop). Kuyruk
+ *     derinligi ile bu kayip pratikte sifirlanir.
+ *  6) Commit_Frame artik basari (1/0) dondurur; good_packets yalnizca
+ *     kuyruga gercekten yayinlanan frame icin artar (eski kodda dusen
+ *     frame de good sayiliyordu).
+ *  7) PRIMASK kritik bolumleri kaldirildi: uretici (Process) ve tuketici
+ *     (Parse) ana baglamda, SPSC → kilit gereksiz (rx_ring ile ayni
+ *     gerekce). stm32f1xx.h include'i artik gerekli degil.
  */
 
 #include "telemetry.h"
-#include "stm32f1xx.h"   /* __disable_irq / __enable_irq icin */
 #include <stdio.h>
 #include <string.h>
 
@@ -85,35 +108,31 @@ static int Parse_Int(const char *s, uint16_t len,
 }
 
 /**
- * BUG #1 DUZELTME: Commit_Frame — ISR ile main loop arasindaki
- * race condition.
+ * Commit_Frame — decode edilmis frame'i SPSC kuyruga yayinlar.
  *
- * Onceki kod uc ayri volatile write yapiyordu (read_idx, write_idx,
- * frame_ready) ve bunlar Cortex-M3'te atomik degildi. Main loop tam
- * arasindan okursa tutarsiz state goruyordu.
+ * Decode_Line frame'i zaten &ctx->frame_q[fq_head]'e yazdi; burada sadece
+ * doluluk kontrolu yapilip head ilerletilir (rx_ring enqueue deseninin
+ * aynisi). Kuyruk doluysa en-yeni frame dusurulur (drop-newest) ve head
+ * ilerletilmez → o slot bir sonraki decode'da uzerine yazilir.
  *
- * Duzeltme: PRIMASK ile kisaca IRQ'yu devre disi birakip uc atama
- * atomik blok haline getirildi. Blok sadece uc register atamasi oldugu
- * icin suresi < 1 us — UART byte suresinin (9600 baud = ~1 ms) cok
- * altinda.
+ * Donus: 1 = yayinlandi, 0 = kuyruk dolu, dusuruldu.
+ *
+ * v3 NOT: Hem uretici (Process) hem tuketici (Parse) ana baglamda;
+ * SPSC oldugu icin kritik bolum (PRIMASK) GEREKMEZ. fq_head/fq_tail
+ * volatile yeterli — rx_ring ile ayni gerekce.
  */
-static inline void Commit_Frame(TelCtx_t *ctx)
+static inline uint8_t Commit_Frame(TelCtx_t *ctx)
 {
-    uint32_t primask = __get_PRIMASK();
-    __disable_irq();
+    uint8_t next = (uint8_t)((ctx->fq_head + 1U) & TEL_FRAME_Q_MASK);
 
-    if (!ctx->frame_ready)
+    if (next == ctx->fq_tail)
     {
-        ctx->read_idx    = ctx->write_idx;
-        ctx->write_idx  ^= 1U;
-        ctx->frame_ready = 1U;
-    }
-    else
-    {
-        ctx->stats.overflow_drop++;
+        ctx->stats.overflow_drop++;   /* kuyruk dolu — ana dongu yetisemedi */
+        return 0U;
     }
 
-    __set_PRIMASK(primask);
+    ctx->fq_head = next;              /* yayinla */
+    return 1U;
 }
 
 /** Sequence numarasinda gap / duplicate / stale tespiti. */
@@ -189,10 +208,19 @@ static void Decode_Line(TelCtx_t *ctx, const uint8_t *buf, uint16_t len)
         return;
     }
 
+    /* FIX-F NOT: Track_Sequence BILEREK Commit_Frame'den ONCE ve ondan
+     * BAGIMSIZ cagrilir. Sequence izlemesi RF/hat sagligini olcer — yani
+     * "hat uzerinde gecerli olarak GORULEN" frame akisini. Eger izleme
+     * Commit basarisina baglansaydi, kuyruk doldugunda (ana dongu gecici
+     * yetisemediginde) izleme durur, kuyruk bosalinca da dusen frame'ler
+     * sahte bir seq_gap olarak raporlanirdi — bu, RF hattini saglikliyken
+     * arizali gosterir. Mevcut sira dogrudur: gecerli parse edilen her frame
+     * sequence'a sayilir; kuyruk doluluğu ayrica overflow_drop'ta izlenir.
+     * Telemetri VERISI bundan etkilenmez; yalnizca istatistik semantigi. */
     Track_Sequence(ctx, (uint32_t)v_seq);
 
-    /* Ping-pong write slot'una yaz */
-    TelData_t *d = &ctx->buffers[ctx->write_idx];
+    /* Kuyrukta bir sonraki bos slot'a (fq_head) yaz */
+    TelData_t *d = &ctx->frame_q[ctx->fq_head];
     d->protocol_version     = (uint8_t) v_ver;
     d->sequence             = (uint32_t)v_seq;
     d->motor_rpm            = (uint16_t)v_rpm;
@@ -208,12 +236,49 @@ static void Decode_Line(TelCtx_t *ctx, const uint8_t *buf, uint16_t len)
     d->bms_error_flags      = (uint8_t) v_berr;
     d->bms_data_valid       = (uint8_t) v_bv;
 
-    Commit_Frame(ctx);
-    ctx->stats.good_packets++;
+    /* Yalnizca kuyruga gercekten yayinlanabilen frame "good" sayilir.
+     * Dolu kuyrukta dusen frame Commit_Frame icinde overflow_drop'a yazilir. */
+    if (Commit_Frame(ctx))
+        ctx->stats.good_packets++;
     return;
 
 pfail:
     ctx->stats.parse_fail++;
+}
+
+/**
+ * Tek bir ham byte'i satir tamponuna isler (eski RxBytePush govdesi).
+ * v3: Artik ISR'dan DEGIL, Telemetry_Process icinden (main context)
+ * cagriliyor. Satir tamamlaninca Decode_Line burada calisir.
+ */
+static void Process_Byte(TelCtx_t *ctx, uint8_t b, uint32_t now_ms)
+{
+    ctx->last_rx_ms = now_ms;
+
+    if (b == '\r') return;   /* CR atilir */
+
+    if (b == '\n')
+    {
+        if (ctx->line_len > 0U)
+            Decode_Line(ctx, ctx->line_buf, ctx->line_len);
+        ctx->line_len   = 0U;
+        ctx->line_state = LINE_IDLE;
+        return;
+    }
+
+    if (b < 0x20U) return;   /* kontrol karakterleri yoksay */
+
+    if (ctx->line_len < TEL_LINE_MAX_LEN)
+    {
+        ctx->line_buf[ctx->line_len++] = b;
+        ctx->line_state = LINE_COLLECT;
+    }
+    else
+    {
+        ctx->stats.overflow_drop++;
+        ctx->line_len   = 0U;
+        ctx->line_state = LINE_IDLE;
+    }
 }
 
 /* ========== Encoder ========== */
@@ -243,81 +308,86 @@ void Telemetry_Init(TelCtx_t *ctx)
     ctx->line_state = LINE_IDLE;
 }
 
+/**
+ * BUG #4 (v3) DUZELTME: ISR yuku.
+ * Bu fonksiyon ISR'dan cagrilir ve artik SADECE gelen byte'i ring
+ * buffer'a yazar. Parse/tokenize/decode YAPMAZ → ISR sabit-zamanli.
+ *
+ * Tek-uretici (ISR) / tek-tuketici (Process) deseni: yalnizca rx_head
+ * ISR'da yazilir, rx_tail ana donguda. head volatile oldugu icin kilit
+ * gerekmez. Ring doluysa byte dusurulur (ring_overflow sayilir) — ama
+ * 256 byte tampon 9600 baud'da ~266 ms veri tutar, ana dongu rahatca
+ * yetisir.
+ *
+ * NOT: last_rx_ms burada DEGIL, byte ana donguda islenirken guncellenir
+ * (Process_Byte icinde). Boylece timeout saati gercek isleme anini
+ * yansitir.
+ */
 void Telemetry_RxBytePush(TelCtx_t *ctx, uint8_t b, uint32_t now_ms)
 {
+    (void)now_ms;   /* zaman damgasi ana donguda atilir */
     if (!ctx) return;
 
     ctx->stats.rx_bytes++;
-    ctx->last_rx_ms = now_ms;
 
-    if (b == '\r') return;   /* CR atilir */
+    uint16_t head = ctx->rx_head;
+    uint16_t next = (uint16_t)((head + 1U) & TEL_RX_RING_MASK);
 
-    if (b == '\n')
+    if (next == ctx->rx_tail)
     {
-        if (ctx->line_len > 0U)
-            Decode_Line(ctx, ctx->line_buf, ctx->line_len);
-        ctx->line_len   = 0U;
-        ctx->line_state = LINE_IDLE;
+        /* Ring dolu — ana dongu yetisememis. Byte dusur. */
+        ctx->stats.ring_overflow++;
         return;
     }
 
-    if (b < 0x20U) return;   /* kontrol karakterleri yoksay */
+    ctx->rx_ring[head] = b;
+    ctx->rx_head = next;
+}
 
-    if (ctx->line_len < TEL_LINE_MAX_LEN)
+/**
+ * v3 YENI: Ring buffer'daki bekleyen tum byte'lari isler.
+ * ANA DONGUDEN her tur cagrilmali. Agir is (parse) burada yapilir.
+ */
+void Telemetry_Process(TelCtx_t *ctx, uint32_t now_ms)
+{
+    if (!ctx) return;
+
+    /* ISR'in o anki head'ini bir kez oku (volatile snapshot) */
+    uint16_t head = ctx->rx_head;
+
+    while (ctx->rx_tail != head)
     {
-        ctx->line_buf[ctx->line_len++] = b;
-        ctx->line_state = LINE_COLLECT;
-    }
-    else
-    {
-        ctx->stats.overflow_drop++;
-        ctx->line_len   = 0U;
-        ctx->line_state = LINE_IDLE;
+        uint8_t b = ctx->rx_ring[ctx->rx_tail];
+        ctx->rx_tail = (uint16_t)((ctx->rx_tail + 1U) & TEL_RX_RING_MASK);
+        Process_Byte(ctx, b, now_ms);
     }
 }
 
 uint8_t Telemetry_IsFrameReady(const TelCtx_t *ctx)
 {
-    return ctx ? ctx->frame_ready : 0U;
+    return ctx ? (uint8_t)(ctx->fq_head != ctx->fq_tail) : 0U;
 }
 
 /**
- * BUG #2 DUZELTME: Telemetry_Parse — frame_ready = 0 atamasi ISR-unsafe.
- *
- * ISR Commit_Frame'i cagirir, main loop Telemetry_Parse'i cagiriyorsa
- * frame_ready'nin sifirlanmasi da critical section icinde olmali;
- * aksi halde ISR tam arasindan frame'i kaybedebilir.
+ * Telemetry_Parse — kuyrugun en eski frame'ini cikar (FIFO).
+ * SPSC tuketicisi: yalnizca fq_tail'i ilerletir. Kilit gerekmez.
  */
 TelStatus_t Telemetry_Parse(TelCtx_t *ctx, TelData_t *out)
 {
     if (!ctx || !out) return TEL_ERR_NULL;
 
-    uint32_t primask = __get_PRIMASK();
-    __disable_irq();
+    if (ctx->fq_head == ctx->fq_tail)
+        return TEL_NO_DATA;            /* kuyruk bos */
 
-    if (!ctx->frame_ready)
-    {
-        __set_PRIMASK(primask);
-        return TEL_NO_DATA;
-    }
-
-    *out = ctx->buffers[ctx->read_idx];
-    ctx->frame_ready = 0U;
-
-    __set_PRIMASK(primask);
+    *out = ctx->frame_q[ctx->fq_tail];
+    ctx->fq_tail = (uint8_t)((ctx->fq_tail + 1U) & TEL_FRAME_Q_MASK);
     return TEL_VALID;
 }
 
 /**
  * BUG #3 DUZELTME: Telemetry_Tick — LINE_IDLE'da last_rx_ms yanlislikla
- * sifirlaniyordu.
- *
- * Onceki kod LINE_IDLE durumunda `ctx->last_rx_ms = now_ms` yapiyordu.
- * Bu, IDLE'dayken saati surekli tazeliyordu ve LINE_COLLECT'e gecince
- * timeout sayaci yeni basliyordu (ilk byte'tan sonra 500 ms degil,
- * son IDLE guncellenmesinden bu yana 500 ms). Bu durumda yarim satirlar
- * hic droplanmiyordu. Duzeltme: IDLE branch'i tamamen kaldirildi;
- * last_rx_ms sadece RxBytePush icinde guncellenir.
+ * sifirlaniyordu. IDLE branch'i kaldirildi; last_rx_ms sadece byte
+ * islenirken (Process_Byte) guncellenir.
  */
 void Telemetry_Tick(TelCtx_t *ctx, uint32_t now_ms)
 {
@@ -469,6 +539,7 @@ void Telemetry_PrintStats(const TelCtx_t *ctx)
     printf("  Timeout/overflow: %lu / %lu\r\n",
            (unsigned long)s->timeout_drop,
            (unsigned long)s->overflow_drop);
+    printf("  Ring overflow   : %lu\r\n", (unsigned long)s->ring_overflow);
     printf("  Gecerli pkt     : %lu\r\n", (unsigned long)s->good_packets);
     printf("  Seq gap         : %lu\r\n", (unsigned long)s->seq_gaps);
     printf("  Seq dup/stale   : %lu\r\n", (unsigned long)s->seq_dup_or_stale);
